@@ -126,6 +126,22 @@ def oyuncu_getir(ad: str) -> dict | None:
     return OYUNCULAR.get(ad.strip().lower())
 
 
+YENIDEN_BASLADI = ("⚠️ Sunucu bir süre kullanılmadığı için uykuya geçmiş ve kayıtlar sıfırlanmış. "
+                   "Oyununu senin için Görev 1'den yeniden başlattım.\n\n")
+
+
+def oyuncu_hazirla(ad: str) -> tuple[dict | None, str]:
+    """Oyuncuyu getirir; yoksa (ör. sunucu uyuyup uyandıysa) otomatik yeni oyun açar."""
+    if not ad.strip():
+        return None, "Bir oyuncu adı gerekli."
+    d = oyuncu_getir(ad)
+    if d:
+        return d, ""
+    d = yeni_durum(ad)
+    OYUNCULAR[ad.strip().lower()] = d
+    return d, YENIDEN_BASLADI + gorev_metni(d) + "\n\n"
+
+
 def yeni_durum(ad: str) -> dict:
     return {
         "ad": ad.strip(),
@@ -330,41 +346,41 @@ def komut_calistir(oyuncu_adi: str, komut: str) -> str:
     """Oyuncunun sahte terminalinde bir komut çalıştırır ve çıktısını döndürür.
     Örnek komutlar: help, nmap 10.0.0.5, curl 10.0.0.5, ls, cat dosya.txt.
     Bu tamamen simülasyondur, gerçek bir sisteme bağlanmaz."""
-    d = oyuncu_getir(oyuncu_adi)
-    if not d:
-        return "Bu adla bir oyun yok. Önce yeni_oyun aracıyla başla."
+    d, not_ = oyuncu_hazirla(oyuncu_adi)
+    if d is None:
+        return not_
     if d["bitti"]:
         return "Tüm görevleri bitirdin! Yeniden oynamak için yeni_oyun."
     onceki_istem = istem(d)
     cikti = terminal(d, komut)
-    return f"{onceki_istem} {komut}\n{cikti}"
+    return not_ + f"{onceki_istem} {komut}\n{cikti}"
 
 
 @mcp.tool()
 def ipucu(oyuncu_adi: str) -> str:
     """Mevcut görev için sıradaki ipucunu verir. Her ipucu puanı biraz düşürür."""
-    d = oyuncu_getir(oyuncu_adi)
-    if not d:
-        return "Bu adla bir oyun yok. Önce yeni_oyun aracıyla başla."
+    d, not_ = oyuncu_hazirla(oyuncu_adi)
+    if d is None:
+        return not_
     if d["bitti"]:
         return "Oyun bitti, ipucuna gerek yok!"
     liste = GOREVLER[d["seviye"]]["ipuclari"]
     i = min(d["ipucu"], len(liste) - 1)
     d["ipucu"] = min(d["ipucu"] + 1, len(liste))
-    return f"💡 İpucu {i + 1}/{len(liste)}: {liste[i]}"
+    return not_ + f"💡 İpucu {i + 1}/{len(liste)}: {liste[i]}"
 
 
 @mcp.tool()
 def bayrak_gonder(oyuncu_adi: str, bayrak: str) -> str:
     """Bulunan bayrağı (FLAG{...}) kontrol eder. Doğruysa puan verir ve sonraki göreve geçer."""
-    d = oyuncu_getir(oyuncu_adi)
-    if not d:
-        return "Bu adla bir oyun yok. Önce yeni_oyun aracıyla başla."
+    d, not_ = oyuncu_hazirla(oyuncu_adi)
+    if d is None:
+        return not_
     if d["bitti"]:
         return "Tüm görevleri zaten bitirdin!"
     g = GOREVLER[d["seviye"]]
     if bayrak.strip() != g["bayrak"]:
-        return "❌ Yanlış bayrak. Tam olarak FLAG{...} şeklinde yazdığından emin ol."
+        return not_ + "❌ Yanlış bayrak. Tam olarak FLAG{...} şeklinde yazdığından emin ol."
     kazanilan = max(100 - d["ipucu"] * 20, 20)
     d["puan"] += kazanilan
     mesaj = f"✅ Doğru! +{kazanilan} puan (toplam {d['puan']}).\n📚 Ders: {g['ders']}\n\n"
@@ -382,11 +398,13 @@ def bayrak_gonder(oyuncu_adi: str, bayrak: str) -> str:
 @mcp.tool()
 def durum(oyuncu_adi: str) -> str:
     """Oyuncunun şu anki görevini, puanını ve bağlantı durumunu gösterir."""
-    d = oyuncu_getir(oyuncu_adi)
-    if not d:
-        return "Bu adla bir oyun yok. Önce yeni_oyun aracıyla başla."
+    d, not_ = oyuncu_hazirla(oyuncu_adi)
+    if d is None:
+        return not_
     if d["bitti"]:
         return f"{d['ad']}: tüm görevler bitti, puan {d['puan']}."
+    if not_:
+        return not_.rstrip()
     return (f"Oyuncu: {d['ad']} | Puan: {d['puan']} | Görev {d['seviye'] + 1}/{len(GOREVLER)}\n"
             f"Bağlantı: {d['baglanti'] or 'yok (kendi makinen)'}\n\n" + gorev_metni(d))
 
@@ -409,6 +427,71 @@ def oyunu_baslat() -> str:
     """Claude'u oyunun anlatıcısı yapar ve oyunu başlatır."""
     return ("Siber Gözcü hacker oyununu oynamak istiyorum. Sen anlatıcı ol. "
             "Önce bana oyuncu adımı sor, sonra yeni_oyun ile başlat.")
+
+
+ANA_SAYFA = """<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Siber Gözcü - Hacker Oyunu MCP Sunucusu</title>
+<style>
+body{margin:0;background:#0b0f0c;color:#c8f7d0;font-family:ui-monospace,Consolas,monospace;line-height:1.6}
+main{max-width:760px;margin:0 auto;padding:40px 22px}
+h1{color:#39ff6a;font-size:1.9em;margin:0 0 4px}
+h2{color:#39ff6a;font-size:1.1em;margin-top:32px;border-bottom:1px solid #1f3a26;padding-bottom:4px}
+.alt{color:#7fa889}
+.durum{display:inline-block;background:#12301b;border:1px solid #2c6b3c;color:#39ff6a;padding:2px 10px;border-radius:4px;font-size:.9em}
+code,.kutu{background:#121a14;border:1px solid #1f3a26;border-radius:4px}
+code{padding:1px 6px;color:#fff}
+.kutu{padding:12px 16px;display:block;word-break:break-all;color:#fff;margin:8px 0}
+ol li,ul li{margin:4px 0}
+table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #1f3a26;padding:6px 10px;text-align:left}
+th{color:#39ff6a}
+footer{margin-top:40px;color:#5d7d65;font-size:.85em}
+a{color:#39ff6a}
+</style></head><body><main>
+<h1>🕶️ Siber Gözcü</h1>
+<div class="alt">Türkçe, eğitim amaçlı hacker oyunu · Claude MCP sunucusu</div>
+<p><span class="durum">● Sunucu çalışıyor</span></p>
+
+<p>Bu adres bir <b>MCP (Model Context Protocol) sunucusudur</b>. Tarayıcıda oynanmaz;
+Claude'a bağlanır ve Claude oyunun <b>anlatıcısı</b> olur. Oyuncu, sahte (simüle) bir terminalde
+komut yazarak siber güvenlik görevlerini çözer. Gerçek hiçbir sisteme bağlanılmaz.</p>
+
+<h2>Claude'a nasıl bağlanır?</h2>
+<ol>
+<li>Claude'da <b>Ayarlar → Connectors</b> bölümüne gir.</li>
+<li><b>Custom connector ekle</b> de ve şu adresi yapıştır:
+<span class="kutu">https://siber-gozcu.onrender.com/mcp</span></li>
+<li>Yeni bir sohbette şunu yaz: <code>Siber Gözcü oyununu oynamak istiyorum</code></li>
+</ol>
+
+<h2>Görevler</h2>
+<table>
+<tr><th>#</th><th>Görev</th><th>Öğretilen konu</th></tr>
+<tr><td>1</td><td>Unutulmuş Yorum</td><td>Port tarama, HTML kaynak kodu, Base64 şifreleme değildir</td></tr>
+<tr><td>2</td><td>Kapısı Açık Depo</td><td>Anonim FTP, gizli klasörler koruma sağlamaz</td></tr>
+<tr><td>3</td><td>Sezar'ın Mesajı</td><td>Klasik şifreleme ve neden zayıf olduğu</td></tr>
+</table>
+
+<h2>Araçlar (tools)</h2>
+<ul>
+<li><code>yeni_oyun</code> oyunu başlatır</li>
+<li><code>komut_calistir</code> sahte terminalde komut çalıştırır (nmap, curl, ssh, ftp, ls, cat, base64, sezar)</li>
+<li><code>ipucu</code> ipucu verir (puan düşürür)</li>
+<li><code>bayrak_gonder</code> bulunan bayrağı kontrol eder</li>
+<li><code>durum</code> ve <code>skor_tablosu</code></li>
+</ul>
+
+<footer>İnternet Programcılığı dersi ödevi · Muhammed Berkin Tanas ·
+<a href="https://github.com/tanasmuhammed/siber-gozcu">Kaynak kod (GitHub)</a><br>
+Not: Ücretsiz sunucu kullanılmadığında uykuya geçer; ilk açılış 30-50 saniye sürebilir.</footer>
+</main></body></html>"""
+
+
+@mcp.custom_route("/", methods=["GET", "HEAD"])
+async def ana_sayfa(request):
+    from starlette.responses import HTMLResponse
+    return HTMLResponse(ANA_SAYFA)
 
 
 if __name__ == "__main__":
